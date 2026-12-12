@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Confirmação de Piso e Scanner</title>
+<style>
+  :root { --bg: #0b1020; --fg: #e8eefc; --dim: #8fa0c8; --cy: #3ee0ff; }
+  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg: #f4f7fc; --fg: #0b1020; --dim: #51607f; --cy: #0077a8; } }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg);
+         font: 500 16px system-ui, sans-serif; padding: 16px; box-sizing: border-box; text-align: center; }
+  h1 { font-size: 20px; margin: 0 0 8px; color: var(--cy); }
+  p { margin: 0; color: var(--dim); max-width: 420px; }
+</style>
+</head>
+<body>
+<div><h1>Confirmação de Piso e Scanner</h1><p id="msg">Carregando os dados do dia…</p></div>
+<script>
+// André 09/12: link on-line do arquivo que o grupo recebe. ARQ.bin = o arquivo inteiro cifrado (AES-256-GCM);
+// a chave só existe no #k= do link (o navegador não manda o # ao servidor) e fica guardada no celular (scanner-k).
+const ARQ = "piso";
+(async () => {
+  const msg = t => { document.getElementById("msg").textContent = t; };
+  const m = location.hash.match(/[#&]k=([A-Za-z0-9_-]+)/);
+  let k = m && m[1];
+  try { if (k) localStorage.setItem("scanner-k", k); else k = localStorage.getItem("scanner-k"); } catch {}
+  if (m) history.replaceState(null, "", location.pathname + location.search);
+  if (!k) return msg("Abra pelo link completo que foi enviado no WhatsApp.");
+  if (!(window.crypto && crypto.subtle)) return msg("Este navegador não abre o arquivo. Use o Chrome ou o Safari atualizado.");
+  try {
+    const cru = !window.DecompressionStream;              // iOS < 16.4 e Chrome antigo: versão sem gzip
+    const r = await fetch(ARQ + (cru ? "_cru" : "") + ".bin?v=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return msg("Arquivo do dia ainda não publicado. Tente de novo em alguns minutos.");
+    const buf = new Uint8Array(await r.arrayBuffer());
+    const b64 = k.replace(/-/g, "+").replace(/_/g, "/");
+    const raw = Uint8Array.from(atob(b64 + "===".slice((b64.length + 3) % 4)), c => c.charCodeAt(0));
+    const chave = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+    const z = await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, chave, buf.slice(12));
+    const html = cru ? new TextDecoder().decode(z)
+      : await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    document.open(); document.write(html); document.close();
+  } catch {
+    try { localStorage.removeItem("scanner-k"); } catch {}
+    msg("Não consegui abrir. Confira a internet e abra de novo pelo link do WhatsApp.");
+  }
+})();
+</script>
+</body>
+</html>
